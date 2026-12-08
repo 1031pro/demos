@@ -554,13 +554,59 @@ function control(form,name,label,type,value=''){
  const lab=el('label',label),input=document.createElement(type==='textarea'?'textarea':'input');
  if(type!=='textarea')input.type=type;input.name=name;input.required=true;input.value=value;lab.append(input);form.append(lab);return input;
 }
+function importPanel(content, drafts, entries, render){
+ const title=el('h2','工事経歴書・実績一覧から登録');
+ const file=document.createElement('input');file.type='file';file.accept='.pdf,.xlsx,.xls,.docx,.csv,.txt';file.setAttribute('aria-label','施工実績の資料');
+ const upload=el('button','資料をAIで読み取る'),msg=el('p','');msg.setAttribute('role','status');
+ content.append(title,file,upload,msg);
+ upload.onclick=async()=>{
+  if(!file.files.length){msg.textContent='資料を選んでください。';return}
+  upload.disabled=true;msg.textContent='資料を読み取っています…';
+  try{
+   const body=new FormData();body.append('file',file.files[0]);
+   const res=await fetch(host+'experience-import?'+new URLSearchParams({company,offer_id:id}),{method:'POST',headers:{Authorization:'Bearer '+key},body});
+   const result=await res.json();if(!res.ok)throw Error(result.error);
+   if(result.origin!==id){const a=el('a','取り込み済みの案件を開く');a.href='approvals.html?'+new URLSearchParams({offer_id:result.origin,company})+'#workflow';msg.replaceChildren(a);return}
+   await render();content.prepend(el('p',result.count+'件の実績を読み取りました。'))
+  }catch(e){msg.textContent=e.message}finally{upload.disabled=false}
+ };
+ const definitions={facility:['工事名・施設名'],completed:['施工完了年月（YYYY-MM または YYYY-MM-DD）'],scope:['自社の担当範囲'],role:['請負区分','元請','下請','共同企業体','未確認'],sector:['施設区分','医療機関','その他','未確認'],work:['施工種別','無線LAN導入','その他'],client:['発注者（任意）']};
+ const ids=new Set(entries.map(e=>e.id));
+ for(const d of drafts.filter(d=>!ids.has(d.id))){
+  const f=el('form',''),read=el('details','');read.append(el('summary','読み取り内容と出典'),el('p',d.reference),el('p',d.excerpt));
+  f.append(el('h2',d.facility||'名称を要確認の工事'),read);
+  const missing=Object.keys(definitions).filter(k=>!d[k]&&k!=='client');
+  f.append(el('p',missing.length?'確認が必要な項目　'+missing.length+'件':'追加の確認事項はありません。'));
+  for(const [k,[label,...choices]] of Object.entries(definitions)){
+   const target=missing.includes(k)?f:read,lab=el('label',label),field=document.createElement(choices.length?'select':'input');
+   field.name=k;field.required=k!=='client';
+   if(choices.length){field.append(el('option',''));for(const value of choices)field.append(el('option',value))}
+   if(k==='completed')field.pattern='[0-9]{4}-[0-9]{2}(-[0-9]{2})?';
+   field.value=d[k]||'';lab.append(field);target.append(lab);
+  }
+  const submit=el('button','この実績を台帳に登録'),status=el('p','');status.setAttribute('role','status');f.append(submit,status);
+  f.onsubmit=async e=>{e.preventDefault();submit.disabled=true;
+   try{
+    const values=Object.fromEntries(new FormData(f));
+    const changed=Object.keys(definitions).filter(k=>values[k]!==d[k]);
+    const provenance=changed.map(k=>definitions[k][0]).join('、');
+    const attribution=changed.length?'\n担当者による補足・訂正：'+provenance:'';
+    const excerpt=d.excerpt.slice(0,1000-attribution.length)+attribution;
+    await api('company-experience',{...values,company,id:d.id,offer_id:d.origin,reference:d.reference,excerpt:excerpt.slice(0,1000),status:changed.length?'資料・回答から登録':'資料から登録'});
+    await render();content.prepend(el('p','施工実績を会社台帳に登録しました。'));
+   }catch(err){status.textContent=err.message}finally{submit.disabled=false}
+  };
+  content.append(f);
+ }
+}
+
 function experiencePanel(parent){
  const box=el('details',''),summary=el('summary','会社の施工実績を確認・登録'),content=el('div','');
  box.append(summary,content);parent.append(box);
  async function render(){
   content.textContent='読み込み中…';
   try{
-   const {entries}=await api('company-experience');content.replaceChildren();
+   const [{entries},{drafts}]=await Promise.all([api('company-experience'),api('experience-import')]);content.replaceChildren();importPanel(content,drafts,entries,render);
    function editor(old){
     const f=document.createElement('form'),uid=old?.id||crypto.randomUUID();
     function input(name,label,type,required){const i=control(f,name,label,type,old?.[name]||'');i.required=required;return i}
@@ -572,7 +618,7 @@ function experiencePanel(parent){
     select('work','施工種別',['その他','無線LAN導入']);
     select('role','請負区分',['未確認','元請','下請','共同企業体']);
     input('scope','自社が担当した施工内容','textarea',true);
-    const status=select('status','確認状況',['ヒアリング済み','証憑確認済み']);
+    const status=select('status','確認状況',['ヒアリング済み','資料から登録','資料・回答から登録','証憑確認済み']);
     const ref=input('reference','根拠資料名・ページ・行など','text',false);
     const quote=input('excerpt','資料の該当箇所・聞き取りメモ','textarea',false);
     const required=()=>ref.required=quote.required=status.value==='証憑確認済み';status.onchange=required;required();
