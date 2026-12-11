@@ -525,7 +525,7 @@ body:has(#workflow-case:not([hidden]))> :not(#workflow-case):not(script):not(tem
 </style>
 <script>
 (()=>{
-const start=new URL(location.href),fragment=start.hash.slice(1).split('?'),reviewer=fragment[0]==='respond';
+const start=new URL(location.href),fragment=start.hash.slice(1).split('?'),previewMode=fragment[0]==='preview',reviewer=fragment[0]==='respond'||previewMode;
 if(!reviewer && fragment[0]!=='workflow')return;
 const host='https://one-percent-intake.1031pro.workers.dev/api/v2/';
 const view=id=>document.getElementById('wc-'+id),root=document.getElementById('workflow-case');root.hidden=false;
@@ -538,7 +538,7 @@ let key=sessionStorage.getItem(storage)||'',token=new URLSearchParams(fragment[1
 if(reviewer){root.classList.add('wc-recipient');root.querySelector('nav').hidden=true;if(token)history.replaceState({reviewToken:token},'',start.pathname+start.search+'#respond')}
 const el=(tag,text)=>{const n=document.createElement(tag);n.textContent=text;return n};
 async function api(action,payload){
- const headers=reviewer?{'X-Review-Token':token}:{Authorization:'Bearer '+key};
+ const headers=reviewer&&!previewMode?{'X-Review-Token':token}:{Authorization:'Bearer '+key};
  const url=host+action+(payload?'':'?'+new URLSearchParams({offer_id:id,company}));
  if(payload)headers['Content-Type']='application/json';
  const res=await fetch(url,{method:payload?'POST':'GET',headers,cache:'no-store',referrerPolicy:'no-referrer',body:payload?JSON.stringify(payload):undefined});
@@ -669,7 +669,12 @@ function wire(form,action){
 async function load(){
  view('login').hidden=reviewer||Boolean(key);if(!reviewer&&!key)return;
  try{
-  record=await api(reviewer?'request':'case');view('body').hidden=false;view('login').hidden=true;
+  record=await api(reviewer&&!previewMode?'request':'case');
+  if(previewMode){
+   const a=record.assessment;
+   if(!a||!a.questions.length)throw Error('この案件に担当者への追加確認はありません');
+   record={title:record.source.title,notice:record.source.notice,prompts:a.questions,questionNotes:a.questionNotes||[],deadline:record.deadline};
+  }view('body').hidden=false;view('login').hidden=true;
   if(!reviewer)sessionStorage.setItem(storage,key);
   view('status').textContent='';const r=record,s=r.source||{};
   view('title').textContent=r.title||s.title;view('meta').textContent='案件ID '+id+'　'+(reviewer?'確認依頼':states[r.state]);
@@ -697,16 +702,16 @@ async function load(){
   if((!r.assessment||r.request||reviewer)&&!r.prompts)note(source,'確認事項',r.question||r.request?.question||r.legacy?.note);
   if(r.answer)note(source,'保存済みの回答',r.answer.decision+'　'+r.answer.reason);
   if(reviewer){
-   if(key){
+   if(key&&!previewMode){
     const check=await fetch(host+'case?'+new URLSearchParams({offer_id:id,company}),{headers:{Authorization:'Bearer '+key},cache:'no-store',referrerPolicy:'no-referrer'});
     if(check.ok){const a=el('a','この案件の承認画面に戻る');a.href='approvals.html?offer_id='+encodeURIComponent(id)+'#workflow';root.querySelector('nav').replaceChildren(a);root.querySelector('nav').hidden=false}
    }
-   action.append(el('h2','会社担当者の回答欄'));
+   action.append(el('h2',previewMode?'会社担当者の回答欄（プレビュー）':'会社担当者の回答欄'));
    for(const text of r.questionNotes||[])action.append(el('p','・'+text));
    const f=document.createElement('form'),lab=el('label','この案件をどう進めますか？'),sel=document.createElement('select');sel.name='decision';sel.required=true;
    for(const v of ['','詳細へ進む','保留','見送り']){const opt=el('option',v||'選んでください');opt.value=v;sel.append(opt)}sel.value=r.answer?.decision||'';
    if(r.prompts){for(const [i,q] of r.prompts.entries()){const input=control(f,'response'+i,q,'textarea',r.answer?.responses?.[i]||'');input.required=false;input.maxLength=2000}}
-   lab.append(sel);f.append(lab);if(!r.prompts)control(f,'reason','判断理由','textarea',r.answer?.reason||'');f.append(el('button','自分の回答を保存'));wire(f,'answer');action.append(f);return;
+   lab.append(sel);f.append(lab);if(!r.prompts)control(f,'reason','判断理由','textarea',r.answer?.reason||'');f.append(el('button','自分の回答を保存'));if(previewMode){for(const field of f.elements)field.disabled=true;}else{wire(f,'answer')}action.append(f);return;
   }
   const formTemplate=document.querySelector('template[data-state="'+r.state+'"]');
   if(formTemplate){
@@ -720,6 +725,9 @@ async function load(){
      f.elements.question.closest('label').firstChild.textContent='会社担当者に送る質問';
      if(r.assessment){
       f.elements.question.value=r.assessment.questions.join('\n\n');
+      if(r.assessment.questions.length&&!r.request){
+       const link=el('a','担当者の回答画面をプレビュー');link.href='respond.html?'+new URLSearchParams({offer_id:id,company})+'#preview';f.append(link);
+      }
       if(!r.assessment.questions.length){
        const optional=el('details','');optional.append(el('summary','個別に確認事項が生じた場合に依頼を作成'));
        f.before(optional);optional.append(f);
