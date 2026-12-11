@@ -687,8 +687,11 @@ async function load(){
    const details=el('details','');details.append(el('summary','公告・仕様書と台帳の照合結果'));
    for(const [axis,result] of Object.entries(r.assessment.criteria))note(details,axis+' ／ '+result.status,result.reason);
    note(details,'確認した配布資料',r.assessment.docs);if(r.assessment.spec){const link=el('a','仕様書・添付資料を開く');link.href=r.assessment.spec;link.target='_blank';link.rel='noreferrer';details.append(link)}source.append(details);
-   const preview=el('section','');preview.id='wc-questions';preview.append(el('h2','担当者に確認すること'));
-   const ol=el('ol','');for(const q of r.assessment.questions)ol.append(el('li',q));preview.append(ol);source.append(preview);
+   const preview=el('section','');preview.id='wc-questions';preview.append(el('h2',r.assessment.questions.length?'会社担当者に確認すること':'追加確認なし'));
+   const ol=el('ol','');for(const q of r.assessment.questions)ol.append(el('li',q));preview.append(ol);
+   if(!r.assessment.questions.length)preview.append(el('p','現時点で担当者への追加確認はありません。'));
+   for(const text of r.assessment.questionNotes||[])preview.append(el('p','・'+text));
+   source.append(preview);
   }
   if(!reviewer)experiencePanel(source);
   if((!r.assessment||r.request||reviewer)&&!r.prompts)note(source,'確認事項',r.question||r.request?.question||r.legacy?.note);
@@ -698,10 +701,12 @@ async function load(){
     const check=await fetch(host+'case?'+new URLSearchParams({offer_id:id,company}),{headers:{Authorization:'Bearer '+key},cache:'no-store',referrerPolicy:'no-referrer'});
     if(check.ok){const a=el('a','この案件の承認画面に戻る');a.href='approvals.html?offer_id='+encodeURIComponent(id)+'#workflow';root.querySelector('nav').replaceChildren(a);root.querySelector('nav').hidden=false}
    }
-   const f=document.createElement('form'),lab=el('label','判断'),sel=document.createElement('select');sel.name='decision';sel.required=true;
+   action.append(el('h2','会社担当者の回答欄'));
+   for(const text of r.questionNotes||[])action.append(el('p','・'+text));
+   const f=document.createElement('form'),lab=el('label','この案件をどう進めますか？'),sel=document.createElement('select');sel.name='decision';sel.required=true;
    for(const v of ['','詳細へ進む','保留','見送り']){const opt=el('option',v||'選んでください');opt.value=v;sel.append(opt)}sel.value=r.answer?.decision||'';
    if(r.prompts){for(const [i,q] of r.prompts.entries()){const input=control(f,'response'+i,q,'textarea',r.answer?.responses?.[i]||'');input.required=false;input.maxLength=2000}}
-   lab.append(sel);f.append(lab);if(!r.prompts)control(f,'reason','判断理由','textarea',r.answer?.reason||'');f.append(el('button','案件に回答を保存'));wire(f,'answer');action.append(f);return;
+   lab.append(sel);f.append(lab);if(!r.prompts)control(f,'reason','判断理由','textarea',r.answer?.reason||'');f.append(el('button','自分の回答を保存'));wire(f,'answer');action.append(f);return;
   }
   const formTemplate=document.querySelector('template[data-state="'+r.state+'"]');
   if(formTemplate){
@@ -710,7 +715,17 @@ async function load(){
     const name=f.elements.action.value;
     const criteria=r.criteria||(name==='screen'?r.assessment?.criteria:null);
     for(const [i,a] of axes.entries()){if(f.elements['status'+i]&&criteria?.[a]){f.elements['status'+i].value=criteria[a].status;f.elements['reason'+i].value=criteria[a].reason}}
-    if(name==='assign'&&r.assessment)f.elements.question.value=r.assessment.questions.join('\n\n');
+    if(name==='assign'){
+     f.prepend(el('h2','運営側の確認依頼'));
+     f.elements.question.closest('label').firstChild.textContent='会社担当者に送る質問';
+     if(r.assessment){
+      f.elements.question.value=r.assessment.questions.join('\n\n');
+      if(!r.assessment.questions.length){
+       const optional=el('details','');optional.append(el('summary','個別に確認事項が生じた場合に依頼を作成'));
+       f.before(optional);optional.append(f);
+      }
+     }
+    }
     wire(f,name);
    }
   }

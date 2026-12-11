@@ -96,10 +96,12 @@ async function load(){
     const check=await fetch(host+'case?'+new URLSearchParams({offer_id:id,company}),{headers:{Authorization:'Bearer '+key},cache:'no-store',referrerPolicy:'no-referrer'});
     if(check.ok){const a=el('a','この案件の承認画面に戻る');a.href='approvals.html?offer_id='+encodeURIComponent(id)+'#workflow';root.querySelector('nav').replaceChildren(a);root.querySelector('nav').hidden=false}
    }
-   const f=document.createElement('form'),lab=el('label','判断'),sel=document.createElement('select');sel.name='decision';sel.required=true;
+   action.append(el('h2','会社担当者の回答欄'));
+   for(const text of r.questionNotes||[])action.append(el('p','・'+text));
+   const f=document.createElement('form'),lab=el('label','この案件をどう進めますか？'),sel=document.createElement('select');sel.name='decision';sel.required=true;
    for(const v of ['','詳細へ進む','保留','見送り']){const opt=el('option',v||'選んでください');opt.value=v;sel.append(opt)}sel.value=r.answer?.decision||'';
    if(r.prompts){for(const [i,q] of r.prompts.entries()){const input=control(f,'response'+i,q,'textarea',r.answer?.responses?.[i]||'');input.required=false;input.maxLength=2000}}
-   lab.append(sel);f.append(lab);if(!r.prompts)control(f,'reason','判断理由','textarea',r.answer?.reason||'');f.append(el('button','案件に回答を保存'));wire(f,'answer');action.append(f);return;
+   lab.append(sel);f.append(lab);if(!r.prompts)control(f,'reason','判断理由','textarea',r.answer?.reason||'');f.append(el('button','自分の回答を保存'));wire(f,'answer');action.append(f);return;
   }
   const formTemplate=document.querySelector('template[data-state="'+r.state+'"]');
   if(formTemplate){
